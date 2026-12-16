@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ko">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#092b3a"><title>My Fishing Log · Premium Ocean v38</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
@@ -148,7 +148,20 @@ textarea{min-height:105px;line-height:1.55}
 .map-gps-control svg{width:25px;height:25px;fill:none;stroke:#1677e8;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .map-gps-control:active{transform:scale(.94)}
 @media(max-width:420px){.map-gps-control{width:43px;height:43px;right:10px;top:10px}}
-</style><meta name="app-build" content="v44-region-label-right-environment">
+
+/* Android APK: keep the title and navigation below the camera/status bar.
+   The minimum inset also covers Android WebView builds that report a zero CSS safe-area. */
+@media(max-width:649px){
+ .app-header{
+  padding-top:calc(16px + max(env(safe-area-inset-top, 0px), 28px)) !important;
+  padding-left:max(15px, env(safe-area-inset-left, 0px));
+  padding-right:max(15px, env(safe-area-inset-right, 0px));
+  scroll-margin-top:0;
+ }
+ .app-header .tabs{margin-top:10px;}
+}
+
+</style><meta name="app-build" content="v44-region-label-right-environment-android-safe-area">
 </head>
 <body>
 <header class="app-header"><div class="brand">🎣 My Fishing Log</div><div class="tabs"><button class="active" data-tab="mapPanel">지도</button><button data-tab="writePanel">기록 등록</button><button data-tab="listPanel">내 기록</button></div></header>
