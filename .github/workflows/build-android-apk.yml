@@ -13,29 +13,138 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
+
       - name: Install dependencies
         run: npm install
+
       - name: Generate Android project
         run: npx cap add android
+
+      - name: Add Android JSON save plugin
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          main = Path("android/app/src/main/java/com/ydh584/myfishinglog/MainActivity.java")
+          package = "com.ydh584.myfishinglog"
+          source = main.read_text(encoding="utf-8")
+          match = re.search(r'package\s+([\w.]+)\s*;', source)
+          if match:
+              package = match.group(1)
+
+          folder = Path("android/app/src/main/java") / Path(package.replace(".", "/"))
+          folder.mkdir(parents=True, exist_ok=True)
+
+          plugin = r'''package PACKAGE_NAME;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
+          import java.io.OutputStream;
+          import java.nio.charset.StandardCharsets;
+          import androidx.activity.result.ActivityResult;
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.ActivityCallback;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+
+          @CapacitorPlugin(name = "JsonBackup")
+          public class JsonBackupPlugin extends Plugin {
+              @PluginMethod
+              public void saveJson(PluginCall call) {
+                  String filename = call.getString("filename");
+                  if (filename == null || filename.isEmpty()) {
+                      call.reject("파일 이름이 없습니다.");
+                      return;
+                  }
+
+                  Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                  intent.addCategory(Intent.CATEGORY_OPENABLE);
+                  intent.setType("application/json");
+                  intent.putExtra(Intent.EXTRA_TITLE, filename);
+                  startActivityForResult(call, intent, "saveJsonResult");
+              }
+
+              @ActivityCallback
+              private void saveJsonResult(PluginCall call, ActivityResult result) {
+                  if (call == null) return;
+
+                  if (result.getResultCode() != Activity.RESULT_OK ||
+                      result.getData() == null ||
+                      result.getData().getData() == null) {
+                      JSObject cancelled = new JSObject();
+                      cancelled.put("cancelled", true);
+                      call.resolve(cancelled);
+                      return;
+                  }
+
+                  Uri uri = result.getData().getData();
+                  String content = call.getString("content", "");
+
+                  try (OutputStream output =
+                       getContext().getContentResolver().openOutputStream(uri)) {
+                      if (output == null) throw new Exception("파일을 열 수 없습니다.");
+                      output.write(content.getBytes(StandardCharsets.UTF_8));
+
+                      JSObject saved = new JSObject();
+                      saved.put("saved", true);
+                      saved.put("uri", uri.toString());
+                      call.resolve(saved);
+                  } catch (Exception e) {
+                      call.reject("백업 파일 저장 실패: " + e.getMessage(), e);
+                  }
+              }
+          }
+          '''
+          (folder / "JsonBackupPlugin.java").write_text(
+              plugin.replace("PACKAGE_NAME", package), encoding="utf-8"
+          )
+
+          main.write_text(
+              f"""package {package};
+
+          import android.os.Bundle;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {{
+              @Override
+              public void onCreate(Bundle savedInstanceState) {{
+                  registerPlugin(JsonBackupPlugin.class);
+                  super.onCreate(savedInstanceState);
+              }}
+          }}
+          """,
+              encoding="utf-8"
+          )
+          PY
+
       - name: Sync web app into Android project
         run: npx cap sync android
+
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug
+
       - name: Verify APK signature
         run: |
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
           "$APKSIGNER" verify --print-certs "$APK"
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:

@@ -673,33 +673,64 @@ function recordPopupContent(r){
  </div>`;
 }
 window.showOnMap=id=>{const r=getRecords().find(x=>String(x.id)===String(id));if(r&&r.lat!=null&&r.lng!=null){document.querySelector('[data-tab="mapPanel"]').click();selected={lat:Number(r.lat),lng:Number(r.lng)};$('coords').value=`${selected.lat.toFixed(5)}, ${selected.lng.toFixed(5)}`;if(marker){if(selectionPopupCloseHandler)marker.off('popupclose',selectionPopupCloseHandler);marker.remove();marker=null;selectionPopupCloseHandler=null;}map.setView([selected.lat,selected.lng],15);const name=String(r.place||'장소 미입력');let savedMarker=null;savedRecordsLayer.eachLayer(layer=>{if(String(layer.options.recordId)===String(r.id))savedMarker=layer;});if(savedMarker)savedMarker.openPopup();status(`저장 장소: ${name} · 초록색 물고기 표식은 저장된 기록입니다.`);$('placeInfo').innerHTML=`<b>저장한 낚시 장소</b><div id="regionName" class="hint">지역명 확인 중…</div><div class="hint">${esc(name)} · ${selected.lat.toFixed(5)}, ${selected.lng.toFixed(5)}</div><div class="hint">초록색 물고기 표식을 누르면 저장한 기록을 볼 수 있습니다.</div>`;lookupRegionName(selected.lat,selected.lng);loadWeather();}else{alert('이 기록에는 좌표가 없습니다. 지도에서 위치를 선택해 다시 저장해 주세요.')}};
+
 $('export').onclick=async()=>{
  const records=getRecords();
- if(!records.length){alert('백업할 낚시 기록이 없습니다.');return;}
+ if(!records.length){
+  alert('백업할 낚시 기록이 없습니다.');
+  return;
+ }
+
  const json=JSON.stringify(records,null,2);
  const filename='my-fishing-log-backup-'+localDateString()+'.json';
+
  try{
   const cap=window.Capacitor;
-  const native=!!(cap&&typeof cap.isNativePlatform==='function'&&cap.isNativePlatform());
+  const native=!!(
+   cap &&
+   typeof cap.isNativePlatform==='function' &&
+   cap.isNativePlatform()
+  );
+
   if(native){
-   const fs=cap.Plugins?.Filesystem;
-   const share=cap.Plugins?.Share;
-   if(!fs||!share)throw new Error('파일 저장 플러그인을 찾을 수 없습니다. 앱 업데이트 후 다시 시도해 주세요.');
-   const saved=await fs.writeFile({path:filename,data:json,directory:'CACHE',recursive:true});
-   if(!saved?.uri)throw new Error('백업 파일을 임시 저장하지 못했습니다.');
-   await share.share({title:'My Fishing Log 백업',text:'낚시 기록 백업 파일입니다.',files:[saved.uri],dialogTitle:'백업 파일 저장 또는 공유'});
-   status('백업 파일을 공유 창으로 전달했습니다. 저장할 앱을 선택해 주세요.');
+   const plugin=cap.Plugins?.JsonBackup;
+   if(!plugin || typeof plugin.saveJson!=='function'){
+    throw new Error('Android 백업 저장 기능을 찾을 수 없습니다. 앱 업데이트가 필요합니다.');
+   }
+
+   const result=await plugin.saveJson({
+    filename:filename,
+    content:json
+   });
+
+   if(result?.cancelled){
+    status('백업 저장을 취소했습니다.');
+    return;
+   }
+
+   if(!result?.saved){
+    throw new Error('백업 파일 저장을 확인하지 못했습니다.');
+   }
+
+   status('백업 파일을 저장했습니다.');
+   alert('백업 파일 저장이 완료되었습니다.');
   }else{
-   const blob=new Blob([json],{type:'application/json;charset=utf-8'});
+   const blob=new Blob([json],{
+    type:'application/json;charset=utf-8'
+   });
    const url=URL.createObjectURL(blob);
    const a=document.createElement('a');
-   a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();
+   a.href=url;
+   a.download=filename;
+   document.body.appendChild(a);
+   a.click();
+   a.remove();
    setTimeout(()=>URL.revokeObjectURL(url),1500);
    status('백업 파일 다운로드를 요청했습니다.');
   }
  }catch(e){
   console.error('Backup export failed:',e);
-  alert('백업 파일을 내보내지 못했습니다.\\n'+(e?.message||String(e)));
+  alert('백업 파일을 저장하지 못했습니다.\n'+(e?.message||String(e)));
  }
 };
 $('importBtn').onclick=()=>$('importFile').click();
